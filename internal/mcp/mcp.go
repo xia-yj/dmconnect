@@ -495,6 +495,14 @@ func (s *server) describeObject(ctx context.Context, args arguments) (any, error
 
 const maxCellChars = 2000
 
+// clipText 截断超过 maxCellChars 的文本，避免撑大返回给 AI 客户端的结果。
+func clipText(text string) string {
+	if runes := []rune(text); len(runes) > maxCellChars {
+		return fmt.Sprintf("%s…（共 %d 字符，已截断）", string(runes[:maxCellChars]), len(runes))
+	}
+	return text
+}
+
 func compactTable(table map[string]any) map[string]any {
 	result := map[string]any{}
 	var columns []string
@@ -515,9 +523,7 @@ func compactTable(table map[string]any) map[string]any {
 			values, _ := r.([]any)
 			for i, v := range values {
 				if text, ok := v.(string); ok {
-					if runes := []rune(text); len(runes) > maxCellChars {
-						values[i] = fmt.Sprintf("%s…（共 %d 字符，已截断）", string(runes[:maxCellChars]), len(runes))
-					}
+					values[i] = clipText(text)
 				}
 			}
 			rows = append(rows, values)
@@ -613,7 +619,11 @@ func (s *server) executeSQL(ctx context.Context, args arguments) (any, error) {
 	result := map[string]any{"success": execution.Success, "executedStatements": execution.ExecutedStatements,
 		"durationMillis": execution.DurationMillis, "results": results}
 	if !execution.Success {
+		// 说明是第几条、哪一条语句出错；它后面的语句都没有执行。
 		result["errorMessage"] = execution.ErrorMessage
+		result["totalStatements"] = execution.TotalStatements
+		result["failedStatementIndex"] = execution.FailedStatementIndex
+		result["failedStatement"] = clipText(execution.FailedStatement)
 	}
 	if s.access == readOnly {
 		result["rolledBack"] = true

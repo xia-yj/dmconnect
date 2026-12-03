@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Braces, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, Download, FileCode2, KeyRound, LoaderCircle, Search, Table2, View, X, RefreshCw, Plus, Minus, Undo2, Redo2, Save, Check, RotateCcw } from "lucide-react";
+import { Braces, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, FileCode2, FileDown, FileSpreadsheet, KeyRound, LoaderCircle, Search, Table2, View, X, RefreshCw, Plus, Minus, Undo2, Redo2, Save, Check, RotateCcw } from "lucide-react";
 import type { ColumnInfo, ObjectLoadResult, PagedResultTable, PendingTableChange, PreviewFilter, TableSessionStatus } from "../types";
 import { DataGrid } from "./DataGrid";
 import { FilterSyntaxInput } from "./FilterSyntaxInput";
+import { SqlCode } from "./SqlHighlight";
 
 type DetailTab = "preview" | "columns" | "constraints" | "indexes" | "ddl";
 type PendingCellEdit = { rowIndex: number; columnIndex: number; column: string; value: string | null; originalValue: unknown; keyValues: Record<string, unknown> };
@@ -17,6 +18,14 @@ type DraftHistory = {
 };
 function ErrorPanel({ message }: { message: string }) {
   return <div className="content-error"><FileCode2 size={24} /><strong>无法读取此内容</strong><span>{message || "没有可显示的信息"}</span></div>;
+}
+
+function constraintTone(type: string) {
+  const normalized = type.trim().toUpperCase();
+  if (normalized === "PRIMARY KEY") return "pk";
+  if (normalized === "FOREIGN KEY") return "fk";
+  if (normalized === "UNIQUE") return "uk";
+  return "ck";
 }
 
 function displayColumnType(column: ColumnInfo) {
@@ -483,25 +492,27 @@ export function ObjectView({ result, onLoadPreview, onSaveChanges, onDeleteRow, 
   const filteredColumns = new Set((previewFilter ?? []).map(item => item.column));
   const selectedRowIndexes = [...selectedRows];
   const pendingSaveCount = pendingChanges.filter(change => change.type !== "UPDATE").length + pendingList.length;
+  const lastPage = preview ? Math.max(1, Math.ceil(preview.totalRows / preview.pageSize)) : 1;
   const previewPanel = preview ? <div className="preview-with-pagination">
     <div className="table-editor-toolbar" role="toolbar" aria-label="数据表工具栏">
-      <button title="刷新数据" aria-label="刷新数据" onClick={() => void refreshTable()} disabled={previewLoading}><RefreshCw size={13} /></button>
-      <button title="撤销草稿" aria-label="撤销草稿" onClick={undoDraft} disabled={history.length === 0}><Undo2 size={13} /></button>
-      <button title="重做草稿" aria-label="重做草稿" onClick={redoDraft} disabled={future.length === 0}><Redo2 size={13} /></button>
+      <button title="刷新数据" aria-label="刷新数据" onClick={() => void refreshTable()} disabled={previewLoading}><RefreshCw size={14} /></button>
+      <button title="撤销草稿" aria-label="撤销草稿" onClick={undoDraft} disabled={history.length === 0}><Undo2 size={14} /></button>
+      <button title="重做草稿" aria-label="重做草稿" onClick={redoDraft} disabled={future.length === 0}><Redo2 size={14} /></button>
       <span className="toolbar-separator" />
-      <button title="新增行" aria-label="新增行" onClick={addDraftRow} disabled={previewLoading}><Plus size={13} /></button>
-      <button title="标记或取消删除选中行（保存后生效）" aria-label="删除选中行" onClick={() => markRowsForDeletion(selectedRowIndexes)} disabled={selectedRowIndexes.length === 0 || previewLoading || !canDeleteRows(selectedRowIndexes)}><Minus size={13} /></button>
-      <button title="保存修改" aria-label="保存修改" onClick={() => void saveChanges()} disabled={savingChanges || !hasLocalChanges}><Save size={13} />{savingChanges ? "保存中" : "保存"}</button>
-      {sessionStatus && <button title="切换自动提交" aria-label="切换自动提交" onClick={() => void changeAutoCommit()} disabled={savingChanges}>Tx：{sessionStatus.autoCommit ? "自动" : "手动"}</button>}
-      {sessionStatus && <button title="提交事务" aria-label="提交事务" onClick={() => void commitTable()} disabled={sessionStatus.autoCommit || !sessionStatus.pendingTransaction}><Check size={13} /></button>}
-      {sessionStatus && <button title="回滚事务" aria-label="回滚事务" onClick={() => void rollbackTable()} disabled={sessionStatus.autoCommit || !sessionStatus.pendingTransaction}><RotateCcw size={13} /></button>}
-      <button title="查看 DDL" aria-label="查看 DDL" onClick={() => setActive("ddl")}><FileCode2 size={13} /></button>
-      <span className="toolbar-spacer" />
-      {(onExportInsert || onExportCsv) && <span className="toolbar-export"><select value={insertScope} onChange={event => setInsertScope(event.target.value as "CURRENT_PAGE" | "ALL")} aria-label="导出范围"><option value="CURRENT_PAGE">当前页</option><option value="ALL">全部数据</option></select>{onExportCsv && <button title="导出 CSV" aria-label="导出 CSV" disabled={exportingInsert} onClick={() => void exportCsv()}><Download size={13} /></button>}{onExportInsert && <button title="导出 INSERT" aria-label="导出 INSERT" disabled={exportingInsert} onClick={() => void exportInsert()}><Download size={13} /></button>}</span>}
-    </div>
-    <div className="preview-filter">
-      <Search size={15} />
+      <button title="新增行" aria-label="新增行" onClick={addDraftRow} disabled={previewLoading}><Plus size={14} /></button>
+      <button title="标记或取消删除选中行（保存后生效）" aria-label="删除选中行" onClick={() => markRowsForDeletion(selectedRowIndexes)} disabled={selectedRowIndexes.length === 0 || previewLoading || !canDeleteRows(selectedRowIndexes)}><Minus size={14} /></button>
+      <button className="toolbar-save" title="保存修改（⌘S）" aria-label="保存修改" onClick={() => void saveChanges()} disabled={savingChanges || !hasLocalChanges}><Save size={14} />{savingChanges ? "保存中" : pendingSaveCount > 0 ? `保存 ${pendingSaveCount} 项` : "保存"}</button>
+      {sessionStatus && <>
+        <span className="toolbar-separator" />
+        <button className={`tx-toggle${sessionStatus.autoCommit ? "" : " manual"}`} title="切换自动提交" aria-label="切换自动提交" onClick={() => void changeAutoCommit()} disabled={savingChanges}><i />{sessionStatus.autoCommit ? "自动提交" : "手动提交"}</button>
+        <button title="提交事务" aria-label="提交事务" onClick={() => void commitTable()} disabled={sessionStatus.autoCommit || !sessionStatus.pendingTransaction}><Check size={14} /></button>
+        <button title="回滚事务" aria-label="回滚事务" onClick={() => void rollbackTable()} disabled={sessionStatus.autoCommit || !sessionStatus.pendingTransaction}><RotateCcw size={14} /></button>
+      </>}
+      <span className="toolbar-separator" />
+      <button title="查看 DDL" aria-label="查看 DDL" onClick={() => setActive("ddl")}><FileCode2 size={14} /></button>
+      <div className="preview-filter">
       <div className="preview-filter-input-wrap">
+        <Search size={14} className="filter-icon" />
         <FilterSyntaxInput
           id={filterColumnListId}
           value={filterInput}
@@ -521,29 +532,31 @@ export function ObjectView({ result, onLoadPreview, onSaveChanges, onDeleteRow, 
         />
         {filterSuggestionsOpen && filterSuggestions.length > 0 && <div className="preview-filter-suggestions">{filterSuggestions.map((column, index) => <button type="button" key={column.name} className={index === activeFilterSuggestion ? "active" : ""} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActiveFilterSuggestion(index)} onClick={() => chooseFilterColumn(column.name)}>{column.name}</button>)}</div>}
       </div>
-      {previewFilter && <button className="clear-preview-filter" onClick={() => void applyFilter(true)} disabled={previewLoading} title="清除筛选"><X size={15} />清除</button>}
+      {previewFilter && <button className="clear-preview-filter" onClick={() => void applyFilter(true)} disabled={previewLoading} title="清除筛选"><X size={13} />清除</button>}
       <button className="apply-preview-filter" onClick={() => void applyFilter()} disabled={previewLoading}>筛选</button>
+      </div>
+      {(onExportInsert || onExportCsv) && <span className="toolbar-export">
+        <select value={insertScope} onChange={event => setInsertScope(event.target.value as "CURRENT_PAGE" | "ALL")} aria-label="导出范围"><option value="CURRENT_PAGE">当前页</option><option value="ALL">全部数据</option></select>
+        {onExportCsv && <button title="导出 CSV" aria-label="导出 CSV" disabled={exportingInsert} onClick={() => void exportCsv()}><FileSpreadsheet size={14} />CSV</button>}
+        {onExportInsert && <button title="导出 INSERT" aria-label="导出 INSERT" disabled={exportingInsert} onClick={() => void exportInsert()}><FileDown size={14} />INSERT</button>}
+      </span>}
     </div>
     {previewError && <div className="preview-error">{previewError}</div>}
+    {saveError && <div className="grid-edit-error">{saveError}</div>}
     <DataGrid table={{ ...previewWithRemarks!, truncated: false }} draftRows={draftRows.map(row => row.values)} rowOffset={(preview.page - 1) * preview.pageSize} selectedRows={selectedRows} pendingDeleteRows={pendingDeleteRows} onToggleRow={toggleRowSelection} onColumnFilter={column => void filterColumn(column.name)} filteredColumns={filteredColumns} onEditCell={(rowIndex, column, value) => updateCell(rowIndex, preview.columns.findIndex(item => item.name === column.name || item.label === column.label), column.name, value)} onDeleteRow={rowIndex => markRowsForDeletion(selectedRows.has(rowIndex) ? selectedRows : [rowIndex])} canDeleteRow={rowIndex => canDeleteRows([rowIndex])} deleteRowLabel={rowIndex => rowIndex >= preview.rows.length ? "移除新增行" : pendingDeleteRows.has(rowIndex) ? "取消删除标记" : "标记删除（保存后生效）"} isColumnEditable={(column, rowIndex) => {
       const columnEditable = previewColumnEditable(result.details?.columns.find(item => item.name.toLowerCase() === column.name.toLowerCase() || item.name.toLowerCase() === column.label.toLowerCase()));
       // New rows are inserted, so they may fill key columns themselves.
       if (rowIndex >= preview.rows.length) return columnEditable;
       return !primaryKeyColumns.some(key => key.toLowerCase() === column.name.toLowerCase() || key.toLowerCase() === column.label.toLowerCase()) && columnEditable;
-    }} editedCellKeys={new Set(Object.keys(pendingEdits))} />
-    {saveError && <div className="grid-edit-error">{saveError}</div>}
-    <div className="preview-pagination">
-      <span>共 {preview.totalRows} 条 · 每页 {preview.pageSize} 条</span>
-      <div className="preview-pagination-actions">
-        <button onClick={() => void goToPage(1)} disabled={previewLoading || hasLocalChanges || preview.page === 1} title="首页"><ChevronsLeft size={15} /></button>
-        <button onClick={() => void goToPage(preview.page - 1)} disabled={previewLoading || hasLocalChanges || preview.page === 1} title="上一页"><ChevronLeft size={15} /></button>
-        <label>第 <input value={pageInput} inputMode="numeric" disabled={hasLocalChanges} onChange={event => setPageInput(event.target.value.replace(/[^0-9]/g, ""))} onKeyDown={event => { if (event.key === "Enter") void goToPage(Number(pageInput)); }} /> / {Math.max(1, Math.ceil(preview.totalRows / preview.pageSize))} 页</label>
-        <button onClick={() => void goToPage(preview.page + 1)} disabled={previewLoading || hasLocalChanges || preview.page >= Math.max(1, Math.ceil(preview.totalRows / preview.pageSize))} title="下一页"><ChevronRight size={15} /></button>
-        <button onClick={() => void goToPage(Math.ceil(preview.totalRows / preview.pageSize))} disabled={previewLoading || hasLocalChanges || preview.page >= Math.max(1, Math.ceil(preview.totalRows / preview.pageSize))} title="末页"><ChevronsRight size={15} /></button>
-        {hasLocalChanges && <button className="save-grid-changes" onClick={() => void saveChanges()} disabled={savingChanges}>{savingChanges ? "保存中…" : `保存 ${pendingSaveCount} 项`}</button>}
-        {previewLoading && <LoaderCircle className="spin" size={15} />}
-      </div>
-    </div>
+    }} editedCellKeys={new Set(Object.keys(pendingEdits))} footer={<div className="grid-pager">
+      {previewLoading && <LoaderCircle className="spin" size={13} />}
+      <span>共 {preview.totalRows} 条</span>
+      <button onClick={() => void goToPage(1)} disabled={previewLoading || hasLocalChanges || preview.page === 1} title="首页"><ChevronsLeft size={14} /></button>
+      <button onClick={() => void goToPage(preview.page - 1)} disabled={previewLoading || hasLocalChanges || preview.page === 1} title="上一页"><ChevronLeft size={14} /></button>
+      <label>第 <input value={pageInput} inputMode="numeric" disabled={hasLocalChanges} onChange={event => setPageInput(event.target.value.replace(/[^0-9]/g, ""))} onKeyDown={event => { if (event.key === "Enter") void goToPage(Number(pageInput)); }} /> / {lastPage} 页</label>
+      <button onClick={() => void goToPage(preview.page + 1)} disabled={previewLoading || hasLocalChanges || preview.page >= lastPage} title="下一页"><ChevronRight size={14} /></button>
+      <button onClick={() => void goToPage(lastPage)} disabled={previewLoading || hasLocalChanges || preview.page >= lastPage} title="末页"><ChevronsRight size={14} /></button>
+    </div>} />
   </div> : <ErrorPanel message={previewError} />;
   if (compact) return <section className="object-view compact-preview">{previewPanel}</section>;
   const tabs: { id: DetailTab; label: string; icon: typeof Table2 }[] = table
@@ -559,7 +572,7 @@ export function ObjectView({ result, onLoadPreview, onSaveChanges, onDeleteRow, 
   return (
     <section className="object-view">
       <header className="object-bar">
-        <span className="object-icon">{result.object.kind === "VIEW" ? <View size={13} /> : result.object.kind === "TABLE" ? <Table2 size={13} /> : <FileCode2 size={13} />}</span>
+        <span className={`object-icon kind-${result.object.kind.toLowerCase()}`}>{result.object.kind === "VIEW" ? <View size={15} /> : result.object.kind === "TABLE" ? <Table2 size={15} /> : <FileCode2 size={15} />}</span>
         <span className="object-path" title={`${result.object.schema}.${result.object.name}`}><span>{result.object.schema}</span><b>/</b><strong>{result.object.name}</strong></span>
         {result.object.remarks && <small className="object-remarks" title={result.object.remarks}>{result.object.remarks}</small>}
         <nav className="sub-tabs">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={active === id ? "active" : ""} onClick={() => setActive(id)}><Icon size={13} />{label}{id === "columns" && result.details ? <em>{result.details.columns.length}</em> : null}</button>)}</nav>
@@ -567,9 +580,9 @@ export function ObjectView({ result, onLoadPreview, onSaveChanges, onDeleteRow, 
       <div className="object-content">
         {active === "preview" && previewPanel}
         {active === "columns" && (result.details ? <div className="metadata-table-wrap"><div className="metadata-actions"><span>选中字段后可编辑其定义</span>{onEditTable && <button className="button secondary compact" disabled={!selectedColumnName} onClick={() => onEditTable(selectedColumnName)}>编辑所选列</button>}</div><table className="metadata-table"><thead><tr><th>#</th><th>列名</th><th>数据类型</th><th>可空</th><th>自增</th><th>默认值</th><th>备注</th></tr></thead><tbody>{result.details.columns.map(column => <tr key={column.name} className={selectedColumnName === column.name ? "selected" : ""} onClick={() => setSelectedColumnName(column.name)} onDoubleClick={() => onEditTable?.(column.name)}><td>{column.ordinal}</td><td className="strong mono">{column.name}</td><td><span className="type-pill">{displayColumnType(column)}</span></td><td>{column.nullable ? "是" : "否"}</td><td>{column.autoIncrement ? "是" : "否"}</td><td className="mono muted">{column.defaultValue ?? "—"}</td><td className="muted">{column.remarks || "—"}</td></tr>)}</tbody></table></div> : <ErrorPanel message={result.detailsError} />)}
-        {active === "constraints" && (result.details ? <div className="metadata-table-wrap"><table className="metadata-table"><thead><tr><th>名称</th><th>类型</th><th>列</th><th>引用对象</th><th>引用列</th></tr></thead><tbody>{result.details.constraints.map((item, index) => <tr key={`${item.name}-${index}`}><td className="strong mono">{item.name}</td><td><span className="type-pill">{item.type}</span></td><td className="mono">{item.columns.join(", ")}</td><td className="mono">{item.referencedTable ? `${item.referencedSchema}.${item.referencedTable}` : "—"}</td><td className="mono">{item.referencedColumns.join(", ") || "—"}</td></tr>)}</tbody></table>{result.details.constraints.length === 0 && <div className="empty-metadata">没有读取到约束信息</div>}</div> : <ErrorPanel message={result.detailsError} />)}
+        {active === "constraints" && (result.details ? <div className="metadata-table-wrap"><table className="metadata-table"><thead><tr><th>名称</th><th>类型</th><th>列</th><th>引用对象</th><th>引用列</th></tr></thead><tbody>{result.details.constraints.map((item, index) => <tr key={`${item.name}-${index}`}><td className="strong mono">{item.name}</td><td><span className={`type-pill ${constraintTone(item.type)}`}>{item.type}</span></td><td className="mono">{item.columns.join(", ")}</td><td className="mono">{item.referencedTable ? `${item.referencedSchema}.${item.referencedTable}` : "—"}</td><td className="mono">{item.referencedColumns.join(", ") || "—"}</td></tr>)}</tbody></table>{result.details.constraints.length === 0 && <div className="empty-metadata">没有读取到约束信息</div>}</div> : <ErrorPanel message={result.detailsError} />)}
         {active === "indexes" && (result.details ? <div className="metadata-table-wrap"><table className="metadata-table"><thead><tr><th>索引名称</th><th>唯一</th><th>列</th></tr></thead><tbody>{result.details.indexes.map(item => <tr key={item.name}><td className="strong mono">{item.name}</td><td>{item.unique ? "是" : "否"}</td><td className="mono">{item.columns.join(", ")}</td></tr>)}</tbody></table>{result.details.indexes.length === 0 && <div className="empty-metadata">没有读取到索引信息</div>}</div> : <ErrorPanel message={result.detailsError} />)}
-        {active === "ddl" && (result.ddl != null ? <pre className="ddl-view"><code>{result.ddl || "-- 数据库未返回 DDL"}</code></pre> : <ErrorPanel message={result.ddlError} />)}
+        {active === "ddl" && (result.ddl != null ? <pre className="ddl-view"><SqlCode sql={result.ddl || "-- 数据库未返回 DDL"} /></pre> : <ErrorPanel message={result.ddlError} />)}
       </div>
     </section>
   );

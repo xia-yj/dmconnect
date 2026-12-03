@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import {
-  AlertTriangle, Ban, CheckCheck, ChevronDown, CircleStop, Clock3, Download,
+  AlertTriangle, Ban, CheckCheck, ChevronDown, CircleStop,
   LoaderCircle, Play, PlayCircle, RotateCcw, Rows3, Save, TerminalSquare
 } from "lucide-react";
 import { asRpcError, errorMessage, rpc } from "../api";
@@ -10,6 +10,7 @@ import type { DatabaseObject, DatabaseType, ExecutionResult, ObjectLoadResult, Q
 import { DataGrid } from "./DataGrid";
 import { ConfirmModal } from "./Modal";
 import { SqlEditor, type SqlEditorHandle } from "./SqlEditor";
+import { SqlCode } from "./SqlHighlight";
 
 interface SqlWorkspaceProps {
   sessionId: string;
@@ -169,6 +170,10 @@ export function SqlWorkspace({ sessionId, profileName, profileId, databaseType, 
   }
 
   async function execute(mode: ExecuteMode, allowDangerous = false) {
+    if (mode === "SELECTION" && !editorRef.current?.selection().trim()) {
+      setMessage("请先选中要执行的 SQL");
+      return;
+    }
     const source = simpleTable(sql);
     setBusy(true);
     setMessage("正在执行 SQL…");
@@ -187,6 +192,9 @@ export function SqlWorkspace({ sessionId, profileName, profileId, databaseType, 
       if (error.code === "DANGEROUS_SQL") {
         setDangerous({ statements: Array.isArray(error.data) ? error.data as string[] : [], mode });
         setMessage("已暂停危险 SQL，等待确认");
+      } else if (error.code === "NO_SQL") {
+        // 没有语句送到数据库，保留当前结果，只在状态栏提示。
+        setMessage(errorMessage(cause));
       } else {
         const text = errorMessage(cause);
         // Replace any stale result so a failed request never leaves the previous success on screen.
@@ -286,16 +294,17 @@ export function SqlWorkspace({ sessionId, profileName, profileId, databaseType, 
     <section ref={workspaceRef} className={`sql-workspace${resizingResults ? " sql-resizing" : ""}`} style={{ "--sql-editor-height": `${editorHeight}px` } as React.CSSProperties}>
       <header className="sql-toolbar">
         <div className="toolbar-cluster run-actions">
-          <button className="button run" onClick={() => execute("CURRENT_STATEMENT")} disabled={busy} title="执行光标所在语句（⌘↵ / Ctrl+Enter）"><Play size={12} fill="currentColor" />执行</button>
-          <button className="button toolbar-button" onClick={() => execute("SELECTION")} disabled={busy}><PlayCircle size={13} />执行选中</button>
-          <button className="button toolbar-button" onClick={() => execute("SCRIPT")} disabled={busy}><TerminalSquare size={13} />执行脚本</button>
-          {busy && <button className="button stop" onClick={cancel}><CircleStop size={13} />取消</button>}
+          <button className="button run" onClick={() => execute("CURRENT_STATEMENT")} disabled={busy} title="执行光标所在语句（⌘↵ / Ctrl+Enter）"><Play size={12} fill="currentColor" />执行<kbd aria-hidden="true">{window.dmConnect?.platform === "darwin" ? "⌘↵" : "Ctrl ↵"}</kbd></button>
+          <button className="button toolbar-button" onClick={() => execute("SELECTION")} disabled={busy}><PlayCircle size={14} />执行选中</button>
+          <button className="button toolbar-button" onClick={() => execute("SCRIPT")} disabled={busy}><TerminalSquare size={14} />执行脚本</button>
+          {busy && <button className="button stop" onClick={cancel}><CircleStop size={14} />取消</button>}
         </div>
         <div className="toolbar-spacer" />
         <div className="toolbar-cluster transaction-actions">
           <label className="switch-label"><input type="checkbox" checked={autoCommit} onChange={event => toggleAutoCommit(event.target.checked)} /><span className="switch" /><em>自动提交</em></label>
-          <button className="button toolbar-button" disabled={autoCommit || !pendingTransaction} onClick={() => transaction(true)}><CheckCheck size={13} />提交</button>
-          <button className="button toolbar-button" disabled={autoCommit || !pendingTransaction} onClick={() => transaction(false)}><RotateCcw size={13} />回滚</button>
+          {!autoCommit && pendingTransaction && <span className="tx-pending" title="当前会话有尚未提交的修改">未提交</span>}
+          <button className="button toolbar-button" disabled={autoCommit || !pendingTransaction} onClick={() => transaction(true)}><CheckCheck size={14} />提交</button>
+          <button className="button toolbar-button" disabled={autoCommit || !pendingTransaction} onClick={() => transaction(false)}><RotateCcw size={14} />回滚</button>
         </div>
         <label className="row-limit">
           <span>结果上限</span>
@@ -306,6 +315,7 @@ export function SqlWorkspace({ sessionId, profileName, profileId, databaseType, 
           </select>
           <ChevronDown size={12} />
         </label>
+        <span className="sql-connection" title={`${profileName} · ${dialect.label}`}><i />{profileName}</span>
       </header>
 
       <div className="sql-editor-pane">
@@ -334,6 +344,7 @@ export function SqlWorkspace({ sessionId, profileName, profileId, databaseType, 
             </button>)}
             {execution && !execution.success && <button className={!selected ? "active error" : "error"} title={executionErrorTitle(execution)} onClick={() => setActiveOutcome(-1)}><AlertTriangle size={14} />错误</button>}
           </div>
+          <span className={`result-message ${busy ? "busy" : execution?.success === false ? "error" : "ok"}`} title={message}>{busy ? <LoaderCircle className="spin" size={13} /> : execution?.success === false ? <Ban size={13} /> : <CheckCheck size={13} />}<span>{message}</span></span>
         </div>
         <div className="result-content">
           {!execution && <div className="result-placeholder"><span><TerminalSquare size={28} /></span><strong>准备执行 SQL</strong><p>使用“执行当前”运行光标所在语句，或选择一段 SQL 后执行。</p></div>}
@@ -343,8 +354,6 @@ export function SqlWorkspace({ sessionId, profileName, profileId, databaseType, 
           {execution && execution.outcomes.length === 0 && execution.success && <div className="update-result"><CheckCheck size={28} /><strong>执行完成</strong><span>数据库未返回结果集或更新计数</span></div>}
         </div>
       </div>
-
-      <footer className={`sql-statusbar${!busy && execution?.success === false ? " failed" : ""}`}><span className={busy ? "busy" : execution?.success === false ? "error" : "ok"}>{busy ? <LoaderCircle className="spin" size={12} /> : execution?.success === false ? <Ban size={12} /> : <CheckCheck size={12} />}</span><span>{message}</span><span className="status-spacer" /><span className={`status-transaction${pendingTransaction ? " pending" : ""}`}><Clock3 size={11} />{autoCommit ? "自动提交" : pendingTransaction ? "存在未提交事务" : "手动事务"}</span><span className="status-connection"><i />{profileName} · {dialect.label}</span></footer>
 
       {dangerous && <ConfirmModal
         title="确认执行危险 SQL"
@@ -377,7 +386,7 @@ function QueryErrorPanel({ execution }: { execution: ExecutionResult }) {
     <div className="query-error-banner"><AlertTriangle size={18} /><strong>{executionErrorTitle(execution)}</strong></div>
     <pre className="query-error-message">{execution.errorMessage || "SQL 执行失败"}</pre>
     {notes.length > 0 && <p className="query-error-note">{notes.join("；")}。</p>}
-    {execution.failedStatement && <div className="query-error-sql"><span>失败语句</span><pre>{execution.failedStatement}</pre></div>}
+    {execution.failedStatement && <div className="query-error-sql"><span>失败语句</span><pre><SqlCode sql={execution.failedStatement} /></pre></div>}
     {hasCode && <p className="query-error-meta">SQLState：{execution.sqlState || "—"}　错误码：{execution.vendorCode}</p>}
   </div>;
 }

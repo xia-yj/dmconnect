@@ -146,6 +146,7 @@ export function Sidebar(props: SidebarProps) {
         <button className="icon-button" onClick={props.onNewConnection} aria-label="新建连接" title="新建连接"><Plus size={15} /></button>
       </div>
       <label className="sidebar-search"><Search size={13} /><input value={filter} onChange={event => setFilter(event.target.value)} placeholder="筛选表名…" />{filter && <button type="button" className="sidebar-search-clear" onClick={() => setFilter("")} aria-label="清除筛选">×</button>}</label>
+      {props.profiles.length > 0 && <div className="sidebar-section"><span>连接</span><em>{onlineCount > 0 ? `${onlineCount} 在线 · ` : ""}{props.profiles.length}</em></div>}
 
       <div className="sidebar-tree" onWheel={scrollTree}>
         {props.profiles.length === 0 && <div className="sidebar-empty"><Database size={27} /><strong>还没有数据库连接</strong><span>创建连接后从这里浏览对象</span><button className="button sidebar-primary" onClick={props.onNewConnection}><Plus size={15} />新建连接</button></div>}
@@ -212,11 +213,11 @@ export function Sidebar(props: SidebarProps) {
               {needle ? <div className="table-filter-results">
                 <div className="table-filter-heading"><span>表筛选结果</span>{loadingTables ? <em>正在检索…</em> : <em>{tableResults.length} 个</em>}</div>
                 {tableResults.map(object => <button key={`${object.schema}.${object.name}`} onContextMenu={supportsTableDesigner(profile.databaseType) ? event => openContextMenu(event, profile.id, object.schema, object) : undefined} onDoubleClick={() => props.onOpenObject(profile.id, object)} title={supportsTableDesigner(profile.databaseType) ? "右键编辑，双击打开" : "双击打开"}>
-                  <Table2 size={13} /><span>{object.name}</span><small>{object.schema}</small>
+                  <Table2 size={13} className="kind-icon kind-table" /><span>{object.name}</span><small>{object.schema}</small>
                 </button>)}
                 {!loadingTables && tableResults.length === 0 && <span className="tree-message">没有匹配的表</span>}
               </div> : visibleSchemas.map(schema => <details className="schema-node" key={schema}>
-                <summary><ChevronDown size={12} /><Layers3 size={13} /><span>{schema}</span></summary>
+                <summary><ChevronDown size={12} className="tree-chevron" /><Layers3 size={13} className="kind-icon kind-schema" /><span>{schema}</span></summary>
                 <div className="category-list">
                   {OBJECT_KINDS.map(({ kind, label, icon: KindIcon }) => {
                     const key = objectKey(profile.id, schema, kind);
@@ -225,13 +226,14 @@ export function Sidebar(props: SidebarProps) {
                     return <details className="category-node" key={kind} onToggle={event => {
                       if (event.currentTarget.open && !objects) props.onLoadObjects(profile.id, schema, kind);
                     }}>
-                      <summary onContextMenu={kind === "TABLE" && supportsTableDesigner(profile.databaseType) ? event => openContextMenu(event, profile.id, schema) : undefined}><ChevronDown size={12} /><KindIcon size={13} /><span>{label}</span>{objects && <em>{filtered.length}</em>}</summary>
+                      <summary onContextMenu={kind === "TABLE" && supportsTableDesigner(profile.databaseType) ? event => openContextMenu(event, profile.id, schema) : undefined}><ChevronDown size={12} className="tree-chevron" /><KindIcon size={13} className={`kind-icon kind-${kind.toLowerCase()}`} /><span>{label}</span>{objects && <em>{filtered.length}</em>}</summary>
                       <div className="object-list">
                         {props.loadingKeys.has(key) && <span className="tree-message">正在加载…</span>}
                         {!props.loadingKeys.has(key) && objects && filtered.length === 0 && <span className="tree-message">没有匹配对象</span>}
-                        {filtered.map(object => <button key={`${object.schema}.${object.name}`} onContextMenu={kind === "TABLE" && supportsTableDesigner(profile.databaseType) ? event => openContextMenu(event, profile.id, schema, object) : undefined} onDoubleClick={() => props.onOpenObject(profile.id, object)} title="双击打开">
-                          {kind === "TABLE" ? <Table2 size={12} /> : kind === "VIEW" ? <View size={12} /> : <Code2 size={12} />}
+                        {filtered.map(object => <button key={`${object.schema}.${object.name}`} onContextMenu={kind === "TABLE" && supportsTableDesigner(profile.databaseType) ? event => openContextMenu(event, profile.id, schema, object) : undefined} onDoubleClick={() => props.onOpenObject(profile.id, object)} title={object.remarks ? `${object.remarks} · 双击打开` : "双击打开"}>
+                          <KindIcon size={13} className={`kind-icon kind-${kind.toLowerCase()}`} />
                           <span>{object.name}</span>
+                          {object.remarks && <small>{object.remarks}</small>}
                         </button>)}
                       </div>
                     </details>;

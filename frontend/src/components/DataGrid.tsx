@@ -1,5 +1,5 @@
 import { AlertTriangle, Copy, Filter, Rows3, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ColumnMetadata, ResultTable } from "../types";
 
 /** Soft cap for what we paint into each cell; full text stays in title/edit. */
@@ -39,11 +39,12 @@ function textUnits(text: string): number {
 const MIN_COLUMN_WIDTH = 56;
 const MAX_AUTO_WIDTH = 360;
 
+// 按样式表里的字号估算：表头 12.5px 半粗体（另留出筛选按钮），注释行 11px，单元格 12.5px 等宽字体。
 function defaultWidths(table: ResultTable): number[] {
   const sample = table.rows.slice(0, 60);
   return table.columns.map((column, index) => {
-    const header = Math.max(textUnits(column.label), textUnits(`${column.remarks ?? ""} ${column.typeName}`) * 0.85) * 7 + 40;
-    const content = sample.reduce((widest, row) => Math.max(widest, textUnits(displayCellValue(row[index], 60)) * 7.2 + 22), 0);
+    const header = Math.max(textUnits(column.label) * 9 + 46, textUnits(`${column.remarks ?? ""} · ${column.typeName}`) * 6 + 24);
+    const content = sample.reduce((widest, row) => Math.max(widest, textUnits(displayCellValue(row[index], 60)) * 7.7 + 24), 0);
     return Math.round(Math.min(MAX_AUTO_WIDTH, Math.max(MIN_COLUMN_WIDTH + 24, header, content)));
   });
 }
@@ -63,9 +64,11 @@ interface DataGridProps {
   onToggleRow?: (rowIndex: number, additive: boolean) => void;
   onColumnFilter?: (column: ColumnMetadata) => void;
   filteredColumns?: Set<string>;
+  /** 放在底部状态栏最右侧的内容，例如分页器，省得表格下面再叠一条栏。 */
+  footer?: ReactNode;
 }
 
-export function DataGrid({ table, rowOffset = 0, onEditCell, isColumnEditable = () => true, editedCellKeys = new Set(), onDeleteRow, canDeleteRow, deleteRowLabel, draftRows = [], selectedRows, pendingDeleteRows = new Set(), onToggleRow, onColumnFilter, filteredColumns = new Set() }: DataGridProps) {
+export function DataGrid({ table, rowOffset = 0, onEditCell, isColumnEditable = () => true, editedCellKeys = new Set(), onDeleteRow, canDeleteRow, deleteRowLabel, draftRows = [], selectedRows, pendingDeleteRows = new Set(), onToggleRow, onColumnFilter, filteredColumns = new Set(), footer }: DataGridProps) {
   const [editing, setEditing] = useState<{ rowIndex: number; columnIndex: number; value: string } | null>(null);
   const [internalSelectedRows, setInternalSelectedRows] = useState<Set<number>>(new Set());
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; rowIndex: number; columnIndex: number } | null>(null);
@@ -243,6 +246,7 @@ export function DataGrid({ table, rowOffset = 0, onEditCell, isColumnEditable = 
           : pendingDeleteRows.size > 0
             ? <small className="pending-delete-hint">已标记删除 {pendingDeleteRows.size} 行，保存后生效</small>
             : <small>{onEditCell ? "双击编辑 · ⌘C 复制 · ⌘S 保存" : "⌘C 复制单元格 · 右键更多"}</small>}
+        {footer}
       </div>
     </div>
   );

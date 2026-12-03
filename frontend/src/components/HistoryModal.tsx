@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, LoaderCircle, Search, Trash2, XCircle } from "lucide-react";
+import { SqlCode } from "./SqlHighlight";
 import { errorMessage, rpc } from "../api";
 import type { HistoryEntry } from "../types";
 import { ConfirmModal, Modal } from "./Modal";
@@ -73,7 +74,7 @@ export function HistoryModal({ onClose, onOpen, onHistoryChanged }: HistoryModal
             </div>
           </div>
           <div className="history-preview">
-            {selected ? <><header><div><strong>{selected.profileName}</strong><span>{selected.success ? "执行成功" : "执行失败"} · {selected.durationMillis} ms</span></div><button className="icon-button ghost danger-icon" onClick={() => remove(selected)} title="删除这条历史"><Trash2 size={16} /></button></header><pre><code>{selected.sql}</code></pre></> : <div className="history-empty">选择一条历史记录查看 SQL</div>}
+            {selected ? <><header><div><strong>{selected.profileName}</strong><span>{selected.success ? "执行成功" : "执行失败"} · {selected.durationMillis} ms</span></div><button className="icon-button ghost danger-icon" onClick={() => remove(selected)} title="删除这条历史"><Trash2 size={16} /></button></header><pre><SqlCode sql={selected.sql} /></pre></> : <div className="history-empty">选择一条历史记录查看 SQL</div>}
           </div>
         </div>
       </Modal>

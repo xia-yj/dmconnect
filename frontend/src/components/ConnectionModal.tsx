@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Database, LoaderCircle, PlugZap } from "lucide-react";
+import { Database, LoaderCircle, PlugZap, SlidersHorizontal } from "lucide-react";
 import { rpc, errorMessage } from "../api";
 import { DM_DEFAULT_PORT, connectionUrlPreview } from "../database";
 import type { ConnectionProfile, ProfileDraft } from "../types";
@@ -116,7 +116,7 @@ export function ConnectionModal({ profile, onSaved, onClose }: ConnectionModalPr
         </section>
 
         <section className="form-section">
-          <div className="section-heading"><span className="section-index">A</span><div><h3>高级连接参数</h3><p>可选，每行输入一个 key=value，例如 socketTimeout=30</p></div></div>
+          <div className="section-heading"><span className="section-icon"><SlidersHorizontal size={16} /></span><div><h3>高级连接参数</h3><p>可选，每行输入一个 key=value，例如 socketTimeout=30</p></div></div>
           <textarea className="field-textarea mono" value={advanced} onChange={event => setAdvanced(event.target.value)} rows={4} placeholder={"connectTimeout=10000\nsocketTimeout=30"} />
         </section>
         {status && <div className={`form-status ${status.type}`} role="status">{status.text}</div>}

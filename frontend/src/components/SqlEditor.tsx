@@ -34,10 +34,11 @@ const highlight = HighlightStyle.define([
 ]);
 
 const theme = EditorView.theme({
-  "&": { height: "100%", fontSize: "14px", backgroundColor: "var(--editor-bg)", color: "var(--editor-fg)" },
+  "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--editor-bg)", color: "var(--editor-fg)" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "SFMono-Regular, Menlo, Monaco, Consolas, monospace", lineHeight: "22px" },
-  ".cm-content": { padding: "12px 0", caretColor: "var(--editor-cursor)" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "21px" },
+  ".cm-content": { padding: "10px 0", caretColor: "var(--editor-cursor)" },
+  ".cm-line": { padding: "0 16px 0 8px" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--editor-cursor)", borderLeftWidth: "2px" },
   ".cm-gutters": { backgroundColor: "var(--editor-bg)", color: "var(--editor-line-number)", border: "none" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--editor-line-number-active)" },
@@ -45,12 +46,17 @@ const theme = EditorView.theme({
   "&.cm-focused .cm-activeLine": { backgroundColor: "var(--editor-line-highlight)" },
   "&:not(.cm-focused) .cm-activeLineGutter": { color: "var(--editor-line-number)" },
   ".cm-placeholder": { fontFamily: "var(--font-sans)", color: "var(--text-4)" },
-  ".cm-lineNumbers .cm-gutterElement": { padding: "0 10px 0 14px", fontSize: "12px" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 18px", fontSize: "11.5px" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "var(--editor-selection) !important" },
-  ".cm-tooltip": { border: "1px solid var(--border)", backgroundColor: "var(--bg-elevated, var(--editor-bg))", borderRadius: "8px", overflow: "hidden" },
-  ".cm-tooltip-autocomplete > ul > li": { padding: "3px 10px", lineHeight: "20px" },
+  ".cm-matchingBracket": { backgroundColor: "var(--accent-soft)", outline: "1px solid var(--accent-ring)", borderRadius: "2px" },
+  ".cm-tooltip": { border: "none", backgroundColor: "var(--bg-menu)", borderRadius: "9px", overflow: "hidden", boxShadow: "var(--shadow-popover)", backdropFilter: "blur(20px) saturate(1.5)" },
+  ".cm-tooltip-autocomplete > ul": { padding: "4px", maxHeight: "264px", fontFamily: "var(--font-mono)", fontSize: "12.5px" },
+  ".cm-tooltip-autocomplete > ul > li": { padding: "2px 8px", lineHeight: "22px", borderRadius: "5px", color: "var(--text-1)" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent)", color: "#fff" },
-  ".cm-completionDetail": { marginLeft: "12px", opacity: "0.65", fontStyle: "normal" }
+  ".cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail": { color: "rgba(255, 255, 255, .8)", opacity: "1" },
+  ".cm-completionIcon": { width: "1.2em", paddingRight: "6px", opacity: "0.55" },
+  ".cm-completionDetail": { marginLeft: "12px", color: "var(--text-3)", opacity: "1", fontStyle: "normal", fontFamily: "var(--font-sans)", fontSize: "11.5px" },
+  ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "700" }
 });
 
 /** 输入法误输“。”时，仅在“模式名。”的位置替换成英文点号并继续联想。 */

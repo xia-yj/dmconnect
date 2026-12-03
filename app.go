@@ -10,17 +10,20 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"dmconnect/internal/apperr"
 	"dmconnect/internal/backend"
+	"dmconnect/internal/update"
 )
 
 // App 是绑定给前端的对象，前端通过 window.go.main.App 调用。
 type App struct {
 	ctx     context.Context
 	service *backend.Service
+	updater *update.Updater
 }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
@@ -41,12 +44,39 @@ type Envelope struct {
 
 // Request 执行一个后端方法。params 是 JSON 字符串，避免绑定层转换数字精度。
 func (a *App) Request(method string, params string) Envelope {
-	value, err := a.service.Handle(a.ctx, method, json.RawMessage(params))
+	value, err := a.handle(method, json.RawMessage(params))
 	if err != nil {
 		e := apperr.As(err)
 		return Envelope{Error: &EnvelopeError{Code: e.Code, Message: e.Message, Data: e.Data}}
 	}
 	return Envelope{OK: true, Value: value}
+}
+
+// handle 先处理需要窗口能力的更新方法（安装后要退出进程、要打开浏览器），其余交给后端服务。
+func (a *App) handle(method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "update.check":
+		result, err := a.updater.Check(a.ctx)
+		if err != nil {
+			return nil, apperr.New("UPDATE_CHECK_FAILED", "%s", err.Error())
+		}
+		return result, nil
+	case "update.install":
+		release, err := a.updater.Install(a.ctx)
+		if err != nil {
+			return nil, apperr.New("UPDATE_FAILED", "%s", err.Error())
+		}
+		// 新版本已经由 open -n 启动；稍等一下让这次结果先回到界面，再退出旧进程。
+		go func() {
+			time.Sleep(600 * time.Millisecond)
+			wruntime.Quit(a.ctx)
+		}()
+		return release, nil
+	case "update.openPage":
+		wruntime.BrowserOpenURL(a.ctx, "https://github.com/"+update.Repo+"/releases/latest")
+		return map[string]any{}, nil
+	}
+	return a.service.Handle(a.ctx, method, params)
 }
 
 func (a *App) Platform() string { return runtime.GOOS }

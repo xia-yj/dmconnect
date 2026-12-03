@@ -50,11 +50,22 @@ export interface BootstrapData {
   legacyVaultBackup?: string;
 }
 
-export interface AppUpdateInfo {
+export interface UpdateRelease {
   version: string;
-  build?: string;
+  notes: string;
   url: string;
-  notes?: string;
+  publishedAt: string;
+  assetName: string;
+  size: number;
+}
+
+export interface UpdateCheckResult {
+  current: string;
+  /** 仓库还没有任何发布时为 null。 */
+  latest: UpdateRelease | null;
+  available: boolean;
+  /** 非空表示只能手动下载，内容是原因。 */
+  manual?: string;
 }
 
 export type DatabaseObjectKind = "TABLE" | "VIEW" | "SEQUENCE" | "PROCEDURE" | "FUNCTION" | "TRIGGER";

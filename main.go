@@ -16,6 +16,7 @@ import (
 	"dmconnect/internal/backend"
 	"dmconnect/internal/mcp"
 	"dmconnect/internal/store"
+	"dmconnect/internal/update"
 )
 
 //go:embed all:frontend/dist
@@ -35,7 +36,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	app := &App{service: backend.New(st, true)}
+	app := &App{service: backend.New(st, true), updater: update.New(backend.Version)}
 
 	appMenu := menu.NewMenu()
 	appMenu.Append(menu.AppMenu())

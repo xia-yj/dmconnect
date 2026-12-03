@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  CheckCircle2, CircleHelp, Code2, Database, History, LoaderCircle, LockKeyhole, Save,
-  LayoutGrid, Plus, RefreshCw, Settings, Table2, Unplug, X
+  CheckCircle2, CircleAlert, CircleHelp, Code2, Database, Download, FileCode2, History, Info, LoaderCircle, LockKeyhole, Save,
+  LayoutGrid, PlugZap, Plus, RefreshCw, Settings, Table2, Unplug, View, X
 } from "lucide-react";
 import { asRpcError, errorMessage, rpc } from "./api";
 import { connectionSummary, isJdbcDatabase, isNativeDatabase, supportsTableDesigner } from "./database";
@@ -16,7 +16,7 @@ import { WelcomePanel } from "./components/WelcomePanel";
 import type {
   BootstrapData, ConnectionProfile, DatabaseObject, DatabaseObjectKind, DatabaseType,
   HistoryEntry, ObjectLoadResult, QueryOpenResult, QueryStatus, TableDefinitionDraft, TableDetails, WorkspaceTab,
-  PendingTableChange, PreviewFilter, PagedResultTable, TableSessionStatus
+  PendingTableChange, PreviewFilter, PagedResultTable, TableSessionStatus, UpdateCheckResult, UpdateRelease
 } from "./types";
 
 interface PasswordPrompt {
@@ -46,6 +46,64 @@ interface TabContextMenuState {
 }
 
 const welcomeTab: WorkspaceTab = { id: "welcome", type: "welcome", title: "概览" };
+
+type StatusTone = "busy" | "error" | "warning" | "ok";
+
+/** 状态文字没有单独的级别字段，按措辞推断，用来给顶栏状态配图标和颜色。 */
+function statusTone(text: string): StatusTone {
+  if (/^正在/.test(text)) return "busy";
+  if (/失败|错误|无法|不能|不支持|找不到/.test(text)) return "error";
+  if (/^请先|为空|未保存/.test(text)) return "warning";
+  return "ok";
+}
+
+function StatusIcon({ tone }: { tone: StatusTone }) {
+  if (tone === "busy") return <LoaderCircle className="spin" size={13} />;
+  if (tone === "error") return <CircleAlert size={13} />;
+  if (tone === "warning") return <Info size={13} />;
+  return <CheckCircle2 size={13} />;
+}
+
+interface UpdateState {
+  result: UpdateCheckResult | null;
+  checking: boolean;
+  installing: boolean;
+  error: string;
+}
+
+function UpdateSection({ version, state, onCheck, onInstall, onOpenPage }: { version: string; state: UpdateState; onCheck: () => void; onInstall: () => void; onOpenPage: () => void }) {
+  const result = state.result;
+  const latest = result?.latest ?? null;
+  const size = latest && latest.size > 0 ? `（${(latest.size / 1048576).toFixed(1)} MB）` : "";
+  const summary = state.installing ? "正在下载并安装，完成后会自动重启…"
+    : state.checking ? "正在检查更新…"
+    : state.error ? state.error
+    : !result ? "尚未检查更新"
+    : !latest ? "还没有发布任何版本"
+    : result.available ? `发现新版本 v${latest.version}${size}${result.manual ? `。${result.manual}` : "，安装后会自动重启，请先保存 SQL、提交事务"}`
+    : "已是最新版本";
+  return <section className="update-section">
+    <span><Download size={18} /></span>
+    <div>
+      <strong>版本 v{version}</strong>
+      <small className={state.error ? "error" : undefined}>{summary}</small>
+      {result?.available && latest?.notes && <pre className="update-notes">{latest.notes}</pre>}
+    </div>
+    {result?.available && !result.manual
+      ? <button className="button primary compact" disabled={state.installing} onClick={onInstall}>{state.installing ? <LoaderCircle className="spin" size={13} /> : <Download size={13} />}下载并安装</button>
+      : result?.available
+        ? <button className="button compact" onClick={onOpenPage}>前往下载</button>
+        : <button className="button compact" disabled={state.checking} onClick={onCheck}>{state.checking && <LoaderCircle className="spin" size={13} />}检查更新</button>}
+  </section>;
+}
+
+function TabIcon({ tab }: { tab: WorkspaceTab }) {
+  if (tab.type === "welcome") return <LayoutGrid size={13} className="tab-icon" />;
+  if (tab.type === "sql") return <Code2 size={13} className="tab-icon sql" />;
+  const kind = tab.result.object.kind;
+  const Icon = kind === "TABLE" ? Table2 : kind === "VIEW" ? View : FileCode2;
+  return <Icon size={13} className={`tab-icon kind-${kind.toLowerCase()}`} />;
+}
 
 export default function App() {
   const [data, setData] = useState<BootstrapData | null>(null);
@@ -77,6 +135,7 @@ export default function App() {
     return Number.isFinite(saved) ? Math.max(280, Math.min(420, saved)) : 300;
   });
   const [resizingSidebar, setResizingSidebar] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateState>({ result: null, checking: false, installing: false, error: "" });
 
   useEffect(() => {
     localStorage.setItem("dm-connect.sidebar-width", String(sidebarWidth));
@@ -105,8 +164,33 @@ export default function App() {
   }
 
   useEffect(() => {
-    loadBootstrap().then(() => setStatus("工作台已就绪")).catch(cause => setFatal(errorMessage(cause))).finally(() => setLoading(false));
+    loadBootstrap().then(() => { setStatus("工作台已就绪"); void checkUpdate(true); }).catch(cause => setFatal(errorMessage(cause))).finally(() => setLoading(false));
   }, []);
+
+  async function checkUpdate(silent = false) {
+    setUpdateState(current => ({ ...current, checking: true, error: "" }));
+    try {
+      const result = await rpc<UpdateCheckResult>("update.check");
+      setUpdateState(current => ({ ...current, result, checking: false }));
+      if (silent && result.available && result.latest) setStatus(`发现新版本 v${result.latest.version}，可在设置里更新`);
+    } catch (cause) {
+      // 启动时的静默检查失败（比如没联网）不打扰用户，只在手动检查时提示。
+      setUpdateState(current => ({ ...current, checking: false, error: silent ? "" : errorMessage(cause) }));
+    }
+  }
+
+  async function installUpdate() {
+    setUpdateState(current => ({ ...current, installing: true, error: "" }));
+    setStatus("正在下载新版本…");
+    try {
+      const release = await rpc<UpdateRelease>("update.install");
+      setStatus(`v${release.version} 已安装，正在重启…`);
+    } catch (cause) {
+      const message = errorMessage(cause);
+      setUpdateState(current => ({ ...current, installing: false, error: message }));
+      setStatus(`更新失败：${message}`);
+    }
+  }
 
   const selectedProfile = useMemo(() => data?.profiles.find(profile => profile.id === selectedProfileId) ?? null, [data, selectedProfileId]);
   const hasConnectedJdbcProfile = Boolean(data?.profiles.some(profile => profile.connected && isJdbcDatabase(profile.databaseType)));
@@ -451,8 +535,9 @@ export default function App() {
     await newSql(entry.profileId, entry.sql);
   }
 
-  if (loading) return <div className="boot-screen"><LoaderCircle className="spin" size={30} /><strong>数据库连接工具</strong><span>{status}</span></div>;
-  if (fatal || !data) return <div className="boot-screen failed"><CircleHelp size={32} /><strong>应用启动失败</strong><span>{fatal || "无法读取后端状态"}</span><button className="button primary" onClick={() => location.reload()}>重新加载</button></div>;
+  if (loading) return <div className="boot-screen"><span className="app-logo large"><Database size={24} /></span><strong>达梦连接工具</strong><span className="boot-status"><LoaderCircle className="spin" size={13} />{status}</span></div>;
+  if (fatal || !data) return <div className="boot-screen failed"><span className="boot-failed-icon"><CircleHelp size={26} /></span><strong>应用启动失败</strong><span>{fatal || "无法读取后端状态"}</span><button className="button primary" onClick={() => location.reload()}>重新加载</button></div>;
+  const tone = statusTone(status);
 
   return (
     <div className={`app-shell${resizingSidebar ? " sidebar-resizing" : ""}`}>
@@ -488,22 +573,23 @@ export default function App() {
           <div className="toolbar-context">
             <span className={`connection-dot${selectedProfile?.connected ? " online" : ""}`} />
             <strong>{selectedProfile?.name ?? "达梦连接工具"}</strong>
-            <small>{selectedProfile ? connectionSummary(selectedProfile) : "选择或创建数据库连接"}</small>
+            <small className={selectedProfile ? "address-chip" : undefined}>{selectedProfile ? connectionSummary(selectedProfile) : "选择或创建数据库连接"}</small>
           </div>
-          <span className="app-status" title={status}>{status}</span>
+          <span className={`app-status ${tone}`} title={status}><StatusIcon tone={tone} /><span>{status}</span></span>
           <div className="workspace-actions">
-            {selectedProfile && !selectedProfile.connected && <button className="button primary compact" onClick={() => connect(selectedProfile)}>连接</button>}
-            {selectedProfile?.connected && <button className="button secondary compact" onClick={() => disconnect(selectedProfile)}><Unplug size={13} />断开</button>}
-            {showSqlEntrypoints && <button className="button primary compact" onClick={() => newSql()} disabled={!hasConnectedJdbcProfile}><Code2 size={13} />新建 SQL</button>}
-            <button className="icon-button toolbar-icon" onClick={() => selectedProfile?.connected && refreshSchemas(selectedProfile)} title="刷新对象"><RefreshCw size={14} /></button>
+            {selectedProfile && !selectedProfile.connected && <button className="button primary compact" onClick={() => connect(selectedProfile)}><PlugZap size={13} />连接</button>}
+            {selectedProfile?.connected && <button className="button ghost compact" onClick={() => disconnect(selectedProfile)}><Unplug size={13} />断开</button>}
+            {showSqlEntrypoints && <button className={`button compact${selectedProfile?.connected ? " primary" : ""}`} onClick={() => newSql()} disabled={!hasConnectedJdbcProfile}><Code2 size={13} />新建 SQL</button>}
+            <span className="toolbar-divider" />
+            <button className="icon-button toolbar-icon" onClick={() => selectedProfile?.connected && refreshSchemas(selectedProfile)} disabled={!selectedProfile?.connected} title="刷新对象"><RefreshCw size={14} /></button>
             <button className="icon-button toolbar-icon" onClick={() => setHistoryOpen(true)} title="SQL 历史"><History size={14} /></button>
-            <button className="icon-button toolbar-icon" onClick={() => setSettingsOpen(true)} title="设置"><Settings size={14} /></button>
+            <button className="icon-button toolbar-icon" onClick={() => setSettingsOpen(true)} title={updateState.result?.available ? `设置 · 发现新版本 v${updateState.result.latest?.version}` : "设置"}><Settings size={14} />{updateState.result?.available && <i className="update-dot" />}</button>
           </div>
         </header>
 
         <div className="workspace-tabbar" onMouseDown={() => tabContextMenu && setTabContextMenu(null)}>
           <div className="workspace-tabs">{tabs.map(tab => <button key={tab.id} className={activeTabId === tab.id ? "active" : ""} onClick={() => setActiveTabId(tab.id)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); setTabContextMenu({ tab, x: event.clientX, y: event.clientY }); }}>
-            {tab.type === "welcome" ? <LayoutGrid size={13} /> : tab.type === "sql" ? <Code2 size={13} /> : <Table2 size={13} />}
+            <TabIcon tab={tab} />
             {editingTabId === tab.id ? <input className="workspace-tab-rename" value={editingTabTitle} autoFocus onChange={event => setEditingTabTitle(event.target.value)} onBlur={() => finishTabRename(tab.id)} onKeyDown={event => { if (event.key === "Enter") finishTabRename(tab.id); if (event.key === "Escape") setEditingTabId(null); }} onClick={event => event.stopPropagation()} /> : <span title={tab.title}>{tab.title}</span>}
             {tab.type !== "welcome" && <i role="button" aria-label={`关闭 ${tab.title}`} onClick={event => { event.stopPropagation(); void closeTab(tab); }}><X size={12} /></i>}
           </button>)}</div>
@@ -549,7 +635,7 @@ export default function App() {
         <label className="field-label">数据库密码<input autoFocus className="field-input" type="password" value={passwordPrompt.password} onChange={event => setPasswordPrompt({ ...passwordPrompt, password: event.target.value })} onKeyDown={event => { if (event.key === "Enter" && passwordPrompt.password) { setPasswordPrompt({ ...passwordPrompt, busy: true, error: "" }); void connect(passwordPrompt.profile, passwordPrompt.password); } }} /></label>{passwordPrompt.error && <div className="form-error">{passwordPrompt.error}</div>}
       </Modal>}
       {settingsOpen && <Modal title="达梦连接工具设置" description={`桌面客户端 ${data.version}`} onClose={() => setSettingsOpen(false)} footer={<button className="button primary" onClick={() => setSettingsOpen(false)}>完成</button>}>
-        <div className="settings-list"><section><span><LockKeyhole size={18} /></span><div><strong>本地数据</strong><small>连接配置和 SQL 历史保存在本机数据目录，密码保存在系统钥匙串（macOS 钥匙串 / Windows 凭据管理器）</small></div><button className="button danger-text compact" onClick={() => setResetConfirm(true)}>清除</button></section></div>
+        <div className="settings-list"><UpdateSection version={data.version} state={updateState} onCheck={() => void checkUpdate()} onInstall={() => void installUpdate()} onOpenPage={() => void rpc("update.openPage")} /><section><span><LockKeyhole size={18} /></span><div><strong>本地数据</strong><small>连接配置和 SQL 历史保存在本机数据目录，密码保存在系统钥匙串（macOS 钥匙串 / Windows 凭据管理器）</small></div><button className="button danger-text compact" onClick={() => setResetConfirm(true)}>清除</button></section></div>
       </Modal>}
       {deleteTarget && <ConfirmModal title="删除数据库连接" message={`确认删除“${deleteTarget.name}”吗？保存的密码也会一并删除。`} confirmText="删除连接" danger onCancel={() => setDeleteTarget(null)} onConfirm={() => void deleteProfile()} />}
       {resetConfirm && <ConfirmModal title="清除本地数据" message="这会删除所有已保存的数据库密码和 SQL 历史，但保留连接配置。" confirmText="确认清除" danger onCancel={() => setResetConfirm(false)} onConfirm={() => void resetLocalData()} />}

@@ -7,6 +7,18 @@
 - 连接配置和 SQL 历史保存在 `~/Library/Application Support/dmconnect-go`（Windows 为 `%AppData%\dmconnect-go`），密码保存在系统钥匙串。
 - 首次启动时会从旧版应用（`DM Connect` 数据目录）只读导入达梦连接配置，密码需要重新输入一次。
 
+## 安装与更新
+
+从 [Releases](https://github.com/xia-yj/dmconnect/releases/latest) 下载 `dmconnect-<版本>-macos.zip`，解压后把「达梦连接工具.app」拖进「应用程序」文件夹。安装包是通用包，Intel 和 Apple 芯片的 Mac 都能用。
+
+应用没有苹果开发者签名，第一次打开会被系统拦下：到「系统设置 → 隐私与安全性」点「仍要打开」，或者执行
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/达梦连接工具.app"
+```
+
+之后的版本不用再手动下载：启动时会自动检查，也可以在「设置 → 检查更新」里一键安装，装好后自动重启。
+
 ## 目录
 
 ```
@@ -16,6 +28,8 @@ internal/dm            达梦连接、元数据、DDL、取值转换、导出、
 internal/sqlscript     SQL 脚本拆分、危险语句与只读语句识别
 internal/store         连接配置、SQL 历史、系统钥匙串
 internal/mcp           stdio MCP 服务
+internal/update        应用内更新：读 GitHub 最新 Release，下载校验后整包替换并重启
+scripts/release.sh     发布新版本
 frontend               React 界面，SQL 编辑器为 CodeMirror 6
 ```
 
@@ -31,6 +45,14 @@ go test ./... && (cd frontend && npm test)
 ```
 
 调试时用 `DMCONNECT_DATA_DIR=<临时目录>` 隔离数据目录，避免改动真实配置。
+
+## 发布新版本
+
+```bash
+scripts/release.sh 0.1.1 "更新说明"
+```
+
+脚本会写入版本号、跑测试、打通用包、提交并打标签、推送，最后创建 GitHub Release。应用检查更新读的就是最新 Release，附件名必须是 `dmconnect-<版本>-macos.zip`；GitHub 会自动给附件算 sha256，应用下载后按它校验，再整包替换并重启。需要已登录的 `gh` CLI。
 
 ## MCP
 

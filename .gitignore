@@ -3,3 +3,4 @@ node_modules
 frontend/dist
 frontend/wailsjs
 .DS_Store
+dist/

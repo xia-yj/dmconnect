@@ -26,8 +26,10 @@ import (
 // Repo 是发布新版本的 GitHub 仓库。
 const Repo = "xia-yj/dmconnect"
 
-// AssetSuffix 是 macOS 安装包的文件名后缀，发布脚本按 dmconnect-<版本>-macos.zip 命名。
-const AssetSuffix = "-macos.zip"
+// AssetSuffix 是当前架构对应的 macOS 安装包文件名后缀。发布脚本按
+// dmconnect-<版本>-macos-arm64.zip / -macos-amd64.zip 命名（Apple 芯片 / Intel），
+// 这里用 runtime.GOARCH 选出和正在运行的程序同架构的那一个。
+const AssetSuffix = "-macos-" + runtime.GOARCH + ".zip"
 
 const maxAssetSize = 300 << 20
 
@@ -86,7 +88,7 @@ func (u *Updater) Check(ctx context.Context) (*CheckResult, error) {
 	}
 	result.Available = true
 	if latest.downloadURL == "" || latest.sha256 == "" {
-		result.Manual = "这个版本没有可自动安装的 macOS 安装包，请到发布页下载"
+		result.Manual = "这个版本没有适合当前芯片（" + runtime.GOARCH + "）的可自动安装的 macOS 安装包，请到发布页下载"
 	} else if _, err := u.installTarget(); err != nil {
 		result.Manual = err.Error()
 	}

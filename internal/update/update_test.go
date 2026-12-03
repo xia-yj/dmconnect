@@ -95,6 +95,31 @@ func TestCheckSameVersionIsNotAnUpdate(t *testing.T) {
 	}
 }
 
+// 发布里只有另一种芯片的安装包时，不能把它装到当前芯片上，只提示手动下载。
+func TestCheckIgnoresOtherArchitectureAsset(t *testing.T) {
+	other := "arm64"
+	if runtime.GOARCH == "arm64" {
+		other = "amd64"
+	}
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	mux.HandleFunc("/repos/"+Repo+"/releases/latest", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": "v0.2.0", "assets": []map[string]any{{
+			"name": "dmconnect-0.2.0-macos-" + other + ".zip", "size": 3, "digest": "sha256:" + strings.Repeat("0", 64),
+			"browser_download_url": server.URL + "/download/app.zip",
+		}}})
+	})
+	var launched string
+	result, err := newTestUpdater(server, "0.1.0", "/Applications/A.app/Contents/MacOS/a", &launched).Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Available || result.Manual == "" || result.Latest.AssetName != "" {
+		t.Fatalf("expected a manual-update reason without an asset, got %+v", result)
+	}
+}
+
 func TestCheckExplainsWhyAutoInstallIsImpossible(t *testing.T) {
 	server := fakeRelease(t, "v0.2.0", []byte("zip"), "sha256:"+strings.Repeat("0", 64))
 	var launched string

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "达梦连接工具",
+  "outputfilename": "dmconnect",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "info": {
+    "companyName": "dmconnect",
+    "productName": "达梦连接工具",
+    "productVersion": "0.1.0",
+    "copyright": "",
+    "comments": "轻量的达梦数据库桌面客户端"
+  }
+}

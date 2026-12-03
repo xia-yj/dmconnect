@@ -1,0 +1,148 @@
+name: release
+
+# 推送到 main 时自动：算出下一个版本号 → 测试 → 打通用包 → 创建 tag 和 GitHub Release。
+# 应用里的「检查更新」读的就是最新 Release，所以每次发布用户都会收到更新提示。
+#
+# 版本号规则（只看上个 tag 以来的提交标题）：有 feat: 升次版本号（0.1.3 → 0.2.0），否则升修订号（0.1.3 → 0.1.4）。
+# 不想发版：提交信息里写 [skip release]，或者只改了文档/脚本（见 paths-ignore）。
+# 手动运行：Actions → release → Run workflow，可以指定版本号和更新说明；勾选 dry_run 只构建、不打 tag、不发布。
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".github/**"
+      - ".gitignore"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（如 0.2.0）。留空则按提交自动计算"
+        required: false
+      notes:
+        description: "更新说明。留空则用上个 tag 以来的提交标题"
+        required: false
+      dry_run:
+        description: "只构建和测试，不打 tag、不发布（产物在本次运行的 Artifacts 里）"
+        type: boolean
+        default: false
+
+# 同一时间只发一个版本，避免两次推送算出相同的版本号
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip release]')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 计算版本号和更新说明
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          LAST="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1 || true)"
+          if [ -n "$LAST" ]; then RANGE="$LAST..HEAD"; else RANGE="HEAD"; fi
+          SUBJECTS="$(git log --format=%s "$RANGE")"
+
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="${INPUT_VERSION#v}"
+            [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "版本号格式应为 x.y.z：$INPUT_VERSION"; exit 1; }
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LAST#v}"
+            MAJOR="${MAJOR:-0}"; MINOR="${MINOR:-0}"; PATCH="${PATCH:-0}"
+            if grep -qE '^feat(\([^)]*\))?:' <<< "$SUBJECTS"; then MINOR=$((MINOR + 1)); PATCH=0; else PATCH=$((PATCH + 1)); fi
+            VERSION="$MAJOR.$MINOR.$PATCH"
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "标签 v$VERSION 已经存在"; exit 1
+          fi
+
+          if [ -n "$INPUT_NOTES" ]; then NOTES="$INPUT_NOTES"; else NOTES="$(grep -v '^chore' <<< "$SUBJECTS" | sed 's/^/- /' || true)"; fi
+          echo "上一个版本：${LAST:-无}  →  本次：v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          { echo "notes<<NOTES_EOF"; echo "${NOTES:-v$VERSION}"; echo "NOTES_EOF"; } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装 Wails
+        run: |
+          WAILS="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+          go install "github.com/wailsapp/wails/v2/cmd/wails@$WAILS"
+
+      - name: 前端构建和测试
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx vitest run
+
+      - name: Go 检查和测试
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: 打包（通用包，Intel 和 Apple 芯片都能用）
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          sed -i '' -E "s/(\"productVersion\": )\"[^\"]*\"/\1\"$VERSION\"/" wails.json
+          wails build -s -m -clean -trimpath -platform darwin/universal \
+            -ldflags "-s -w -X dmconnect/internal/backend.Version=$VERSION"
+
+      - name: 自检打出来的包
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          APP="build/bin/达梦连接工具.app"
+          BIN="$APP/Contents/MacOS/dmconnect"
+          codesign --verify --deep --strict "$APP"
+          ARCHS="$(lipo -archs "$BIN")"
+          [[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || { echo "不是通用包：$ARCHS"; exit 1; }
+          [ "$(plutil -extract CFBundleIdentifier raw -o - "$APP/Contents/Info.plist")" = "com.dmconnect.go" ]
+          [ "$(plutil -extract CFBundleShortVersionString raw -o - "$APP/Contents/Info.plist")" = "$VERSION" ]
+          # 程序里记的版本号要和 tag 一致，否则用户装上后会一直提示更新
+          REPLY="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
+            | DMCONNECT_DATA_DIR="$RUNNER_TEMP/selfcheck" "$BIN" mcp)"
+          grep -q "\"version\":\"$VERSION\"" <<< "$REPLY" || { echo "程序内版本号不对：$REPLY"; exit 1; }
+          mkdir -p dist
+          ditto -c -k --keepParent "$APP" "dist/dmconnect-$VERSION-macos.zip"
+          ls -lh dist
+
+      - name: 创建 tag 和 Release
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES: ${{ steps.version.outputs.notes }}
+        run: |
+          gh release create "v$VERSION" "dist/dmconnect-$VERSION-macos.zip" \
+            --target "$GITHUB_SHA" --title "v$VERSION" --notes "$NOTES"
+
+      - name: 上传试运行产物
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmconnect-${{ steps.version.outputs.version }}-macos
+          path: dist/*.zip
+          retention-days: 3

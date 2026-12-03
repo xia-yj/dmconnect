@@ -29,7 +29,7 @@ internal/sqlscript     SQL 脚本拆分、危险语句与只读语句识别
 internal/store         连接配置、SQL 历史、系统钥匙串
 internal/mcp           stdio MCP 服务
 internal/update        应用内更新：读 GitHub 最新 Release，下载校验后整包替换并重启
-scripts/release.sh     发布新版本
+.github/workflows     自动发版（tag + Release）
 frontend               React 界面，SQL 编辑器为 CodeMirror 6
 ```
 
@@ -48,11 +48,14 @@ go test ./... && (cd frontend && npm test)
 
 ## 发布新版本
 
-```bash
-scripts/release.sh 0.1.1 "更新说明"
-```
+推送到 `main` 就会自动发版（`.github/workflows/release.yml`）：算出下一个版本号 → 测试 → 打通用包 → 创建 tag 和 GitHub Release。应用检查更新读的就是最新 Release。
 
-脚本会写入版本号、跑测试、打通用包、提交并打标签、推送，最后创建 GitHub Release。应用检查更新读的就是最新 Release，附件名必须是 `dmconnect-<版本>-macos.zip`；GitHub 会自动给附件算 sha256，应用下载后按它校验，再整包替换并重启。需要已登录的 `gh` CLI。
+- 版本号：上个 tag 以来的提交里有 `feat:` 就升次版本号（0.1.3 → 0.2.0），否则升修订号（0.1.3 → 0.1.4）。版本号只存在于 tag 里，不用改任何文件。
+- 不想发版：提交信息里写 `[skip release]`；只改文档（`*.md`）、`.github/`、`.gitignore` 的推送不会触发。
+- 手动发版或指定版本：GitHub 的 Actions → release → Run workflow，可填版本号和更新说明；勾选 `dry_run` 只构建测试、不发布，产物在该次运行的 Artifacts 里。
+- 本地 `wails build` 的版本是 `0.0.0-dev`，不会被提示更新。
+
+发布后在本地 `git pull --tags` 同步 tag。
 
 ## MCP
 

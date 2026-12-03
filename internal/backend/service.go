@@ -15,7 +15,9 @@ import (
 	"dmconnect/internal/store"
 )
 
-const Version = "0.1.0"
+// Version 在发布构建时由 -ldflags "-X dmconnect/internal/backend.Version=x.y.z" 注入；
+// 本地构建保持这个无法解析的开发版标记，不会被提示更新。
+var Version = "0.0.0-dev"
 
 type workspace struct {
 	profile store.Profile

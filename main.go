@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"os"
+	"runtime"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/menu"
@@ -56,9 +57,12 @@ func main() {
 		},
 		Menu:             appMenu,
 		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 255},
-		OnStartup:        app.startup,
-		OnShutdown:       app.shutdown,
-		Bind:             []any{app},
+		// macOS 习惯：点红色关闭按钮只隐藏窗口，点 Dock 图标恢复，Cmd+Q 才退出。
+		// 其他系统没有 Dock 可以唤回隐藏的窗口，保持关闭即退出。
+		HideWindowOnClose: runtime.GOOS == "darwin",
+		OnStartup:         app.startup,
+		OnShutdown:        app.shutdown,
+		Bind:              []any{app},
 		Mac: &mac.Options{
 			TitleBar:   mac.TitleBarHiddenInset(),
 			Appearance: mac.DefaultAppearance,
